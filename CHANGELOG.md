@@ -1,6 +1,13 @@
 # Change Log
 ### All notable changes to `AMICO` will be documented in this file.
 
+## `v2.2.1`<br>_2026-12-18_
+### 🛠️Changed
+- Simplify `ProgressBar` to remove dependency on `dicelib`
+
+---
+---
+
 ## `v2.2.0`<br>_2024-11-11_
 ### ✨Added
 - Additional values for `ndirs` parameter

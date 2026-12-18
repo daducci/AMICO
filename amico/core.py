@@ -15,8 +15,7 @@ import amico.models
 from amico.lut import is_valid, valid_dirs
 from dipy.core.gradients import gradient_table
 import dipy.reconst.dti as dti
-from amico.util import PRINT, LOG, WARNING, ERROR, get_verbose
-from dicelib.ui import ProgressBar
+from amico.util import PRINT, LOG, WARNING, ERROR, get_verbose, ProgressBar
 from threadpoolctl import ThreadpoolController
 
 def setup( lmax=12 ) :
@@ -30,10 +29,9 @@ def setup( lmax=12 ) :
     """
     LOG( '\n-> Precomputing rotation matrices:' )
     dirs = valid_dirs()
-    with ProgressBar(total=len(dirs), disable=get_verbose()<3) as pbar:
+    with ProgressBar(disable=get_verbose()<3):
         for dir in dirs:
             amico.lut.precompute_rotation_matrices(lmax, dir)
-            pbar.update()
     LOG('   [ DONE ]')
 
 

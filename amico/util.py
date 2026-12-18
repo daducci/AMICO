@@ -1,6 +1,7 @@
 import numpy as np
 import os.path
-from sys import exit
+import sys
+import threading
 
 __VERBOSE_LEVEL__ = 3
 
@@ -44,9 +45,58 @@ def ERROR( msg, prefix='' ):
         print( prefix+"\033[0;30;41m[ ERROR ]\033[0;31m %s\033[0m\n" % msg, flush=True )
     try:
         from os import EX_USAGE # Only available on UNIX systems
-        exit(EX_USAGE)
+        sys.exit(EX_USAGE)
     except ImportError:
-        exit(1) # Exit with error code 1 if on Windows system
+        sys.exit(1) # Exit with error code 1 if on Windows system
+
+
+class ProgressBar:
+    """Minimal ProgressBar to show that a computation is running.
+
+    Usage:
+        with ProgressBar('Fitting model', disable=verbose < 3, hide_on_exit=True):
+            long_computation()
+    """
+
+    FRAMES = '|/-\\'
+
+    def __init__(self, message='', disable=False, hide_on_exit=True, refresh=0.15, **kwargs):
+        self.message = message
+        self.disable = disable
+        self.hide_on_exit = hide_on_exit
+        self.refresh = refresh
+        self._stop = threading.Event()
+        self._thread = None
+        self._tty = sys.stderr.isatty()
+
+    def __enter__(self):
+        if not self.disable and self._tty:
+            self._thread = threading.Thread(target=self._spin, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+            width = len(self.message) + 4
+            if self.hide_on_exit:
+                sys.stderr.write('\r' + ' ' * width + '\r')
+            else:
+                sys.stderr.write(f'\r{self.message} done\n')
+            sys.stderr.flush()
+
+    def _spin(self):
+        i = 0
+        while not self._stop.is_set():
+            sys.stderr.write(f'\r{self.message} {self.FRAMES[i % len(self.FRAMES)]}')
+            sys.stderr.flush()
+            i += 1
+            self._stop.wait(self.refresh)
 
 
 def fsl2scheme( bvalsFilename, bvecsFilename, schemeFilename = None, flipAxes = [False,False,False], bStep = 1.0, delimiter = None ):

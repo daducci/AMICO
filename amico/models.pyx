@@ -7,8 +7,7 @@ from os.path import join as pjoin
 import sys
 import amico.lut
 from abc import ABC, abstractmethod
-from amico.util import PRINT, ERROR, get_verbose
-from dicelib.ui import ProgressBar
+from amico.util import PRINT, ERROR, get_verbose, ProgressBar
 from amico.synthesis import Stick, Zeppelin, Ball, CylinderGPD, SphereGPD, Astrosticks, NODDIIntraCellular, NODDIExtraCellular, NODDIIsotropic
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,23 +23,6 @@ except KeyError:
     pass
 except ImportError:
     pass
-
-_MULTITHREAD_PROGRESS = np.zeros(1, dtype=np.intc)
-cdef int [::1]_MULTITHREAD_PROGRESS_VIEW = _MULTITHREAD_PROGRESS
-
-@cython.boundscheck(False)
-@cython.wraparound(False)
-cdef void _init_multithread_progress(int nthreads):
-    global _MULTITHREAD_PROGRESS
-    global _MULTITHREAD_PROGRESS_VIEW
-    _MULTITHREAD_PROGRESS = np.zeros(nthreads, dtype=np.intc)
-    _MULTITHREAD_PROGRESS_VIEW = _MULTITHREAD_PROGRESS
-
-@cython.boundscheck(False)
-@cython.wraparound(False)
-cdef void _update_multithread_progress(int thread_id) noexcept nogil:
-    global _MULTITHREAD_PROGRESS_VIEW
-    _MULTITHREAD_PROGRESS_VIEW[thread_id] += 1
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -201,7 +183,6 @@ class BaseModel(ABC) :
             'y_corrected': Corrected DWI (only FreeWater model) (optional)
             'estimates_mod': Modulated maps (only NODDI model) (optional)
         """
-        # Each chunk indexes one of the nthreads progress counters.
         n = evaluation.y.shape[0]
         if n == 0:
             ERROR('Mask contains no voxels to fit')
@@ -299,27 +280,24 @@ class StickZeppelinBall( BaseModel ) :
 
         nATOMS = 1 + len(self.d_perps_zep) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Stick
             signal = stick.get_signal(self.d_par)
             lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
             np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
             idx += 1
-            pbar.update()
             # Zeppelin(s)
             for d in self.d_perps_zep :
                 signal = zeppelin.get_signal(self.d_par_zep, d)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
             # Ball(s)
             for d in self.d_isos :
                 signal = ball.get_signal(d)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
 
     def resample( self, in_path, idx_out, Ylm_out, doMergeB0, ndirs ) :
@@ -337,14 +315,13 @@ class StickZeppelinBall( BaseModel ) :
 
         nATOMS = 1 + len(self.d_perps_zep) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Stick
             lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
             if lm.shape[0] != ndirs:
                 ERROR( 'Outdated LUT. Call "generate_kernels( regenerate=True )" to update the LUT' )
             KERNELS['wmr'][0,...] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, False, ndirs )[:,merge_idx]
             idx += 1
-            pbar.update()
 
             # Zeppelin(s)
             for i in range(len(self.d_perps_zep)) :
@@ -353,14 +330,12 @@ class StickZeppelinBall( BaseModel ) :
                     ERROR( 'Outdated LUT. Call "generate_kernels( regenerate=True )" to update the LUT' )
                 KERNELS['wmh'][i,...] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, False, ndirs )[:,merge_idx]
                 idx += 1
-                pbar.update()
 
             # Ball(s)
             for i in range(len(self.d_isos)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
                 KERNELS['iso'][i,...] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, True, ndirs )[merge_idx]
                 idx += 1
-                pbar.update()
 
         return KERNELS
 
@@ -451,14 +426,13 @@ class CylinderZeppelinBall( BaseModel ) :
 
         nATOMS = len(self.Rs) + len(self.d_perps) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Cylinder(s)
             for R in self.Rs :
                 signal = cylinder.get_signal(self.d_par, R)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
             # Zeppelin(s)
             for d in self.d_perps :
@@ -466,7 +440,6 @@ class CylinderZeppelinBall( BaseModel ) :
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
             # Ball(s)
             for d in self.d_isos :
@@ -474,7 +447,6 @@ class CylinderZeppelinBall( BaseModel ) :
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
 
     def resample( self, in_path, idx_out, Ylm_out, doMergeB0, ndirs ) :
@@ -492,7 +464,7 @@ class CylinderZeppelinBall( BaseModel ) :
 
         nATOMS = len(self.Rs) + len(self.d_perps) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Cylinder(s)
             for i in range(len(self.Rs)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
@@ -500,7 +472,6 @@ class CylinderZeppelinBall( BaseModel ) :
                     ERROR( 'Outdated LUT. Call "generate_kernels( regenerate=True )" to update the LUT' )
                 KERNELS['wmr'][i,:,:] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, False, ndirs )[:,merge_idx]
                 idx += 1
-                pbar.update()
 
             # Zeppelin(s)
             for i in range(len(self.d_perps)) :
@@ -509,14 +480,12 @@ class CylinderZeppelinBall( BaseModel ) :
                     ERROR( 'Outdated LUT. Call "generate_kernels( regenerate=True )" to update the LUT' )
                 KERNELS['wmh'][i,:,:] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, False, ndirs )[:,merge_idx]
                 idx += 1
-                pbar.update()
 
             # Ball(s)
             for i in range(len(self.d_isos)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
                 KERNELS['iso'][i,:] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, True, ndirs )[merge_idx]
                 idx += 1
-                pbar.update()
 
         return KERNELS
 
@@ -525,13 +494,11 @@ class CylinderZeppelinBall( BaseModel ) :
         super().fit(evaluation)
 
         # fit chunks in parallel
-        global _MULTITHREAD_PROGRESS
-        _init_multithread_progress(evaluation.nthreads)
-        with ProgressBar(total=evaluation.y.shape[0], multithread_progress=_MULTITHREAD_PROGRESS, disable=get_verbose()<3):
+        with ProgressBar(disable=get_verbose()<3):
             with ThreadPoolExecutor(max_workers=evaluation.nthreads) as executor:
                 futures = [executor.submit(self._fit, thread_id, evaluation.y[i:j, :], evaluation.DIRs[i:j, :], evaluation.htable, evaluation.KERNELS) for thread_id, (i, j) in enumerate(self.chunks)]
                 chunked_results = [f.result() for f in futures]
-        
+
         # concatenate results and return
         results = {}
         for k in chunked_results[0]:
@@ -543,7 +510,6 @@ class CylinderZeppelinBall( BaseModel ) :
     @cython.wraparound(False)
     def _fit(self, thread_id, y, dirs, hash_table, kernels):
         # configs
-        cdef int thread_id_c = thread_id
         cdef bint is_exvivo = 1 if self.isExvivo else 0
         cdef bint compute_rmse = 1 if self.configs['compute_rmse'] else 0
         cdef bint compute_nrmse = 1 if self.configs['compute_nrmse'] else 0
@@ -599,7 +565,7 @@ class CylinderZeppelinBall( BaseModel ) :
         if compute_nrmse:
             nrmse = np.zeros(y_view.shape[0], dtype=np.double)
             nrmse_view = nrmse
-        
+
         cdef Py_ssize_t i, j
         with nogil:
             for i in range(y_view.shape[0]):
@@ -638,8 +604,6 @@ class CylinderZeppelinBall( BaseModel ) :
                     _compute_rmse(A_view, y_view[i, :], x_view, &y_est_view[0], &rmse_view[i])
                 if compute_nrmse:
                     _compute_nrmse(A_view, y_view[i, :], x_view, &y_est_view[0], &nrmse_view[i])
-
-                _update_multithread_progress(thread_id_c)
 
         results = {}
         results['estimates'] = estimates
@@ -730,7 +694,7 @@ class NODDI( BaseModel ) :
 
         nATOMS = len(self.IC_ODs)*len(self.IC_VFs) + 1
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Coupled contributions
             IC_KAPPAs = 1 / np.tan(self.IC_ODs*np.pi/2)
             for kappa in IC_KAPPAs:
@@ -741,12 +705,10 @@ class NODDI( BaseModel ) :
                     lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
                     np.save( pjoin( out_path, f'A_{idx+1:03d}.npy') , lm )
                     idx += 1
-                    pbar.update()
             # Isotropic
             signal = noddi_iso.get_signal(self.dIso)
             lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
             np.save( pjoin( out_path, f'A_{nATOMS:03d}.npy') , lm )
-            pbar.update()
 
 
     def resample( self, in_path, idx_out, Ylm_out, doMergeB0, ndirs ):
@@ -766,7 +728,7 @@ class NODDI( BaseModel ) :
         KERNELS['norms'] = np.zeros( (self.scheme.dwi_count, nATOMS-1) )
 
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Coupled contributions
             for i in range( len(self.IC_ODs) ):
                 for j in range( len(self.IC_VFs) ):
@@ -781,11 +743,9 @@ class NODDI( BaseModel ) :
                     else:
                         KERNELS['norms'][:,idx] = 1 / np.linalg.norm( KERNELS['wm'][idx,0,self.scheme.dwi_idx] ) # norm of coupled atoms (for l1 minimization)
                     idx += 1
-                    pbar.update()
             # Isotropic
             lm = np.load( pjoin( in_path, f'A_{nATOMS:03d}.npy' ) )
             KERNELS['iso'] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, True, ndirs )[merge_idx]
-            pbar.update()
 
         return KERNELS
 
@@ -795,13 +755,11 @@ class NODDI( BaseModel ) :
         self.configs['compute_modulated_maps'] = evaluation.get_config('doSaveModulatedMaps')
 
         # fit chunks in parallel
-        global _MULTITHREAD_PROGRESS
-        _init_multithread_progress(evaluation.nthreads)
-        with ProgressBar(total=evaluation.y.shape[0], multithread_progress=_MULTITHREAD_PROGRESS, disable=get_verbose()<3):
+        with ProgressBar(disable=get_verbose()<3):
             with ThreadPoolExecutor(max_workers=evaluation.nthreads) as executor:
                 futures = [executor.submit(self._fit, thread_id, evaluation.y[i:j, :], evaluation.DIRs[i:j, :], evaluation.htable, evaluation.KERNELS) for thread_id, (i, j) in enumerate(self.chunks)]
                 chunked_results = [f.result() for f in futures]
-        
+
         # concatenate results and return
         results = {}
         for k in chunked_results[0]:
@@ -813,7 +771,6 @@ class NODDI( BaseModel ) :
     @cython.wraparound(False)
     def _fit(self, thread_id, y, dirs, hash_table, kernels):
         # configs
-        cdef int thread_id_c = thread_id
         cdef bint is_exvivo = 1 if self.isExvivo else 0
         cdef bint single_b0 = 1 if y.shape[1] == (1 + self.scheme.dwi_count) else 0
         cdef bint compute_rmse = 1 if self.configs['compute_rmse'] else 0
@@ -853,7 +810,7 @@ class NODDI( BaseModel ) :
         # y_2, A_2
         cdef double [::1]y2_view = np.zeros(kernels_norms_view.shape[0], dtype=np.double)
         cdef double [::1, :]A2_view = np.zeros((kernels_norms_view.shape[0], kernels_norms_view.shape[1]), dtype=np.double, order='F')
-        
+
         # A_3, x_3
         cdef double [::1, :]A3_view = np.zeros((kernels_wm_view.shape[0], n_atoms), dtype=np.double, order='F')
         cdef double [::1]x3_view = np.zeros(n_atoms, dtype=np.double)
@@ -976,8 +933,6 @@ class NODDI( BaseModel ) :
                     estimates_mod_view[i, 0] = ndi * tf
                     estimates_mod_view[i, 1] = odi * tf
 
-                _update_multithread_progress(thread_id_c)
-
         results = {}
         results['estimates'] = estimates
         if compute_rmse:
@@ -1090,14 +1045,13 @@ class FreeWater( BaseModel ) :
 
         nATOMS = len(self.d_perps) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Tensor compartment(s)
             for d in self.d_perps :
                 signal = zeppelin.get_signal(self.d_par, d)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, False, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
             # Isotropic compartment(s)
             for d in self.d_isos :
@@ -1105,7 +1059,6 @@ class FreeWater( BaseModel ) :
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
 
     def resample( self, in_path, idx_out, Ylm_out, doMergeB0, ndirs ) :
@@ -1122,7 +1075,7 @@ class FreeWater( BaseModel ) :
 
         nATOMS = len(self.d_perps) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Tensor compartment(s)
             for i in range(len(self.d_perps)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
@@ -1130,14 +1083,12 @@ class FreeWater( BaseModel ) :
                     ERROR( 'Outdated LUT. Call "generate_kernels( regenerate=True )" to update the LUT' )
                 KERNELS['D'][i,...] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, False, ndirs )[:,merge_idx]
                 idx += 1
-                pbar.update()
 
             # Isotropic compartment(s)
             for i in range(len(self.d_isos)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
                 KERNELS['CSF'][i,...] = amico.lut.resample_kernel( lm, self.scheme.nS, idx_out, Ylm_out, True, ndirs )[merge_idx]
                 idx += 1
-                pbar.update()
 
         return KERNELS
 
@@ -1147,13 +1098,11 @@ class FreeWater( BaseModel ) :
         self.configs['save_corrected_DWI'] = evaluation.get_config('doSaveCorrectedDWI')
 
         # fit chunks in parallel
-        global _MULTITHREAD_PROGRESS
-        _init_multithread_progress(evaluation.nthreads)
-        with ProgressBar(total=evaluation.y.shape[0], multithread_progress=_MULTITHREAD_PROGRESS, disable=get_verbose()<3):
+        with ProgressBar(disable=get_verbose()<3):
             with ThreadPoolExecutor(max_workers=evaluation.nthreads) as executor:
                 futures = [executor.submit(self._fit, thread_id, evaluation.y[i:j, :], evaluation.DIRs[i:j, :], evaluation.htable, evaluation.KERNELS) for thread_id, (i, j) in enumerate(self.chunks)]
                 chunked_results = [f.result() for f in futures]
-        
+
         # concatenate results and return
         results = {}
         for k in chunked_results[0]:
@@ -1165,7 +1114,6 @@ class FreeWater( BaseModel ) :
     @cython.wraparound(False)
     def _fit(self, thread_id, y, dirs, hash_table, kernels):
         # configs
-        cdef int thread_id_c = thread_id
         cdef bint is_mouse = 1 if self.type == 'Mouse' else 0
         cdef bint compute_rmse = 1 if self.configs['compute_rmse'] else 0
         cdef bint compute_nrmse = 1 if self.configs['compute_nrmse'] else 0
@@ -1242,7 +1190,7 @@ class FreeWater( BaseModel ) :
                     x_sum += x_view[j]
                     if j < n_perp:
                         x_n_perp_sum += x_view[j]
-                x_sum += 1e-16   
+                x_sum += 1e-16
                 v = x_n_perp_sum / x_sum
                 estimates_view[i, 0] = v
                 estimates_view[i, 1] = 1.0 - v
@@ -1270,8 +1218,6 @@ class FreeWater( BaseModel ) :
                         y_corrected_view[i, j] = y_view[i, j] - y_fw_part[j]
                         if y_corrected_view[i, j] < 0.0:
                             y_corrected_view[i, j] = 0.0
-
-                _update_multithread_progress(thread_id_c)
 
         results = {}
         results['estimates'] = estimates
@@ -1417,28 +1363,25 @@ class SANDI( BaseModel ) :
 
         nATOMS = len(self.Rs) + len(self.d_in) + len(self.d_isos)
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Soma = SPHERE
             for R in self.Rs :
                 signal = sphere.get_signal(self.d_is, R)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
             # Neurites = ASTRO STICKS
             for d in self.d_in :
                 signal = astrosticks.get_signal(d)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
             # Extra-cellular = BALL
             for d in self.d_isos :
                 signal = ball.get_signal(d)
                 lm = amico.lut.rotate_kernel( signal, aux, idx_in, idx_out, True, ndirs )
                 np.save( pjoin( out_path, f'A_{idx+1:03d}.npy' ), lm )
                 idx += 1
-                pbar.update()
 
 
     def resample( self, in_path, idx_out, Ylm_out, doMergeB0, ndirs ) :
@@ -1455,7 +1398,7 @@ class SANDI( BaseModel ) :
         KERNELS['norms']  = np.zeros( nATOMS, dtype=np.float64 )
 
         idx = 0
-        with ProgressBar(total=nATOMS, disable=get_verbose()<3) as pbar:
+        with ProgressBar(disable=get_verbose()<3):
             # Soma = SPHERE
             for i in range(len(self.Rs)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
@@ -1463,7 +1406,6 @@ class SANDI( BaseModel ) :
                 KERNELS['norms'][idx] = 1.0 / np.linalg.norm( signal )
                 KERNELS['signal'][:,idx] = signal * KERNELS['norms'][idx]
                 idx += 1
-                pbar.update()
             # Neurites = STICKS
             for i in range(len(self.d_in)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
@@ -1471,7 +1413,6 @@ class SANDI( BaseModel ) :
                 KERNELS['norms'][idx] = 1.0 / np.linalg.norm( signal )
                 KERNELS['signal'][:,idx] = signal * KERNELS['norms'][idx]
                 idx += 1
-                pbar.update()
             # Extra-cellular = BALL
             for i in range(len(self.d_isos)) :
                 lm = np.load( pjoin( in_path, f'A_{idx+1:03d}.npy' ) )
@@ -1479,22 +1420,19 @@ class SANDI( BaseModel ) :
                 KERNELS['norms'][idx] = 1.0 / np.linalg.norm( signal )
                 KERNELS['signal'][:,idx] = signal * KERNELS['norms'][idx]
                 idx += 1
-                pbar.update()
 
         return KERNELS
 
-    
+
     def fit(self, evaluation):
         super().fit(evaluation)
 
         # fit chunks in parallel
-        global _MULTITHREAD_PROGRESS
-        _init_multithread_progress(evaluation.nthreads)
-        with ProgressBar(total=evaluation.y.shape[0], multithread_progress=_MULTITHREAD_PROGRESS, disable=get_verbose()<3):
+        with ProgressBar(disable=get_verbose()<3):
             with ThreadPoolExecutor(max_workers=evaluation.nthreads) as executor:
                 futures = [executor.submit(self._fit, thread_id, evaluation.y[i:j, :], evaluation.KERNELS) for thread_id, (i, j) in enumerate(self.chunks)]
                 chunked_results = [f.result() for f in futures]
-        
+
         # concatenate results and return
         results = {}
         for k in chunked_results[0]:
@@ -1506,7 +1444,6 @@ class SANDI( BaseModel ) :
     @cython.wraparound(False)
     def _fit(self, thread_id, y, kernels):
         # configs
-        cdef int thread_id_c = thread_id
         cdef bint compute_rmse = 1 if self.configs['compute_rmse'] else 0
         cdef bint compute_nrmse = 1 if self.configs['compute_nrmse'] else 0
         cdef int n_rs = len(self.Rs)
@@ -1613,8 +1550,6 @@ class SANDI( BaseModel ) :
                     _compute_rmse(A_view, y_view[i, :], x_view, &y_est_view[0], &rmse_view[i])
                 if compute_nrmse:
                     _compute_nrmse(A_view, y_view[i, :], x_view, &y_est_view[0], &nrmse_view[i])
-
-                _update_multithread_progress(thread_id_c)
 
         results = {}
         results['estimates'] = estimates
