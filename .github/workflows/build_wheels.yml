@@ -9,7 +9,7 @@ jobs:
   build_windows_wheels:
     strategy:
       matrix:
-        py: [cp36, cp37, cp38, cp39, cp310, cp311, cp312, cp313]
+        py: [cp38, cp39, cp310, cp311, cp312, cp313, cp314]
         arch:
           - [AMD64, win_amd64, x64]
           - [x86, win32, x86]
@@ -29,7 +29,7 @@ jobs:
           python setup_site.py openblas libopenblas ${{ github.workspace }}\OpenBLAS\lib ${{ github.workspace }}\OpenBLAS\include
 
       - name: Build wheel ${{ matrix.py }}-${{ matrix.arch[1] }}
-        uses: pypa/cibuildwheel@v2.22.0
+        uses: pypa/cibuildwheel@v3.2.1
         env:
           CIBW_PLATFORM: windows
           CIBW_BUILD: ${{ matrix.py }}-${{ matrix.arch[1] }}
@@ -38,7 +38,7 @@ jobs:
             pip install delvewheel
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: >
             delvewheel repair --add-path ${{ github.workspace }}\OpenBLAS\bin -w {dest_dir} -v {wheel}
-      
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -52,14 +52,6 @@ jobs:
         config:
           [
             {
-              py: cp36,
-              arch: [x86_64, macosx_x86_64, 12.0, macos-latest]
-            },
-            {
-              py: cp37,
-              arch: [x86_64, macosx_x86_64, 12.0, macos-latest]
-            },
-            {
               py: cp38,
               arch: [x86_64, macosx_x86_64, 12.0, macos-latest]
             },
@@ -84,6 +76,10 @@ jobs:
               arch: [x86_64, macosx_x86_64, 12.0, macos-latest]
             },
             {
+              py: cp314,
+              arch: [x86_64, macosx_x86_64, 12.0, macos-latest]
+            },
+            {
               py: cp38,
               arch: [arm64, macosx_arm64, 12.0, macos-latest]
             },
@@ -105,12 +101,16 @@ jobs:
             },
             {
               py: cp313,
+              arch: [arm64, macosx_arm64, 12.0, macos-latest]
+            },
+            {
+              py: cp314,
               arch: [arm64, macosx_arm64, 12.0, macos-latest]
             }
           ]
     name: ${{ matrix.config.py }}-${{ matrix.config.arch[1] }}
     runs-on: ${{ matrix.config.arch[3] }}
-    if: 
+    if:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -133,7 +133,7 @@ jobs:
           python3 setup_site.py openblas openblas ${{ github.workspace }}/OpenBLAS/lib ${{ github.workspace }}/OpenBLAS/include
 
       - name: Build wheel ${{ matrix.config.py }}-${{ matrix.config.arch[1] }}
-        uses: pypa/cibuildwheel@v2.22.0
+        uses: pypa/cibuildwheel@v3.2.1
         env:
           CIBW_ENVIRONMENT_MACOS: >
             MACOSX_DEPLOYMENT_TARGET=${{ matrix.config.arch[2] }}
@@ -153,7 +153,7 @@ jobs:
   build_linux_wheels:
     strategy:
       matrix:
-        py: [cp36, cp37, cp38, cp39, cp310, cp311, cp312, cp313]
+        py: [cp38, cp39, cp310, cp311, cp312, cp313, cp314]
         arch:
           - [x86_64, manylinux_x86_64, amd64]
           - [aarch64, manylinux_aarch64, arm64]
@@ -181,7 +181,7 @@ jobs:
           platforms: ${{ matrix.arch[2] }}
 
       - name: Build wheel ${{ matrix.py }}-${{ matrix.arch[1] }}
-        uses: pypa/cibuildwheel@v2.22.0
+        uses: pypa/cibuildwheel@v3.2.1
         env:
           CIBW_PLATFORM: linux
           CIBW_BUILD: ${{ matrix.py }}-${{ matrix.arch[1] }}
