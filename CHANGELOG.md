@@ -4,6 +4,7 @@
 ## `v2.2.1`<br>_2026-12-18_
 ### 🛠️Changed
 - Simplify `ProgressBar` to remove dependency on `dicelib`
+- Build-wheels from Python 3.8 to 3.14 (dropped 3.6 and 3.7)
 
 ---
 ---
